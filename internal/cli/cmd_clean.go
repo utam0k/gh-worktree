@@ -69,10 +69,7 @@ func executeClean() error {
 	}
 
 	baseBranch := git.GetDefaultBranch()
-	baseRef, baseRefErr := resolveBaseRef(baseBranch)
-	if baseRefErr != nil {
-		baseRef = ""
-	}
+	baseRefs := defaultBranchRefs(baseBranch)
 
 	ghAvailable := true
 	if _, err := exec.LookPath("gh"); err != nil {
@@ -140,12 +137,12 @@ func executeClean() error {
 				skipped = append(skipped, cleanSkip{worktree: wt, reason: "branch unknown"})
 				continue
 			}
-			if baseRef == "" {
+			if len(baseRefs) == 0 {
 				skipped = append(skipped, cleanSkip{worktree: wt, reason: "default branch not found"})
 				continue
 			}
 
-			merged, err := isBranchMergedInto(wt.Branch, baseRef)
+			merged, err := isBranchMergedInto(wt.Branch, baseRefs)
 			if err != nil {
 				skipped = append(skipped, cleanSkip{worktree: wt, reason: fmt.Sprintf("failed to check merge status: %v", err)})
 				continue
@@ -298,39 +295,38 @@ func isWorktreeClean(path string) (bool, error) {
 	return false, nil
 }
 
-func resolveBaseRef(baseBranch string) (string, error) {
-	if baseBranch == "" {
-		return "", fmt.Errorf("empty base branch")
+// defaultBranchRefs returns the refs of the default branch, here and on the
+// remotes. Any of them may be behind the others.
+func defaultBranchRefs(baseBranch string) []string {
+	candidates := []string{"refs/heads/" + baseBranch, "refs/remotes/origin/" + baseBranch}
+	if remote, ok := git.DefaultRemoteBranch(); ok && remote.Ref() != candidates[1] {
+		candidates = append(candidates, remote.Ref())
 	}
 
-	candidates := []string{
-		"refs/heads/" + baseBranch,
-		"refs/remotes/origin/" + baseBranch,
-	}
-
+	var refs []string
 	for _, ref := range candidates {
-		if err := exec.Command("git", "show-ref", "--verify", "--quiet", ref).Run(); err == nil {
-			return ref, nil
+		if git.RefExists(ref) {
+			refs = append(refs, ref)
 		}
 	}
-	return "", fmt.Errorf("base branch ref not found: %s", baseBranch)
+	return refs
 }
 
-func isBranchMergedInto(branchName string, baseRef string) (bool, error) {
+// isBranchMergedInto reports whether the branch is an ancestor of one of baseRefs.
+func isBranchMergedInto(branchName string, baseRefs []string) (bool, error) {
 	branchRef := "refs/heads/" + branchName
 	if err := exec.Command("git", "show-ref", "--verify", "--quiet", branchRef).Run(); err != nil {
 		return false, fmt.Errorf("branch ref not found: %s", branchName)
 	}
 
-	cmd := exec.Command("git", "merge-base", "--is-ancestor", branchRef, baseRef)
-	runErr := cmd.Run()
-	if runErr == nil {
-		return true, nil
-	} else if exitErr, ok := runErr.(*exec.ExitError); ok {
-		if exitErr.ExitCode() == 1 {
-			return false, nil
+	for _, baseRef := range baseRefs {
+		missing, err := git.CommitsMissing(baseRef, branchRef)
+		if err != nil {
+			return false, err
 		}
-		return false, fmt.Errorf("merge-base failed: %w", runErr)
+		if missing == 0 {
+			return true, nil
+		}
 	}
-	return false, fmt.Errorf("merge-base failed: %w", runErr)
+	return false, nil
 }

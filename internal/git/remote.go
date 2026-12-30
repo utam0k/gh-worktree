@@ -87,9 +87,14 @@ func FindRemoteForRepo(dir string, repo string) (string, error) {
 	return "", nil
 }
 
-// GuessBaseRemote returns the remote gh takes PRs from unless told otherwise:
-// the first of upstream, github and origin that exists.
+// GuessBaseRemote returns the remote gh takes PRs from: the one recorded by
+// `gh repo set-default`, or the first of upstream, github and origin that exists.
 func GuessBaseRemote() string {
+	output, err := exec.Command("git", "config", "--name-only", "--get-regexp", `^remote\..+\.gh-resolved$`).Output()
+	if err == nil {
+		name, _, _ := strings.Cut(string(output), "\n")
+		return strings.TrimSuffix(strings.TrimPrefix(name, "remote."), ".gh-resolved")
+	}
 	for _, remote := range []string{"upstream", "github", "origin"} {
 		if exec.Command("git", "remote", "get-url", remote).Run() == nil {
 			return remote

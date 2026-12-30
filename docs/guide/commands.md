@@ -15,7 +15,8 @@ Goes to the worktree for a PR or a branch, and creates it if there is none. Thro
 | a PR number or URL | The PR worktree is opened or created, in [review mode](./review-mode). A URL needs a git remote for its repository. |
 | a branch with a worktree | The worktree is opened. The branch checked out in the main checkout leads there. |
 | a branch without a worktree | A worktree is created for the branch. |
-| any other name | The list opens with the name filled in, and offers to create the branch. |
+| a branch that only a remote has | The branch is fetched, and a local branch that tracks it is created with a worktree. If several remotes have it, the list opens to choose one. |
+| any other name | The list opens with the name filled in, and offers to create the branch like [`new`](#new). If a remote turns out to have it by now, that one is opened. |
 | nothing | The list opens. |
 
 The list shows the main checkout and all worktrees with their last commit. Type to search, or type a new branch name, a PR number or a PR URL. Leaving it with Esc or Ctrl-C exits with status 130.
@@ -49,11 +50,15 @@ Creates a branch and a worktree for it at `<base>/work/<branch>`.
 
 | Option | Description |
 |---|---|
-| `-b`, `--base <branch>` | Branch to start from. Defaults to the default branch. |
+| `-b`, `--base <branch>` | Branch to start from, taken as it is without fetching. Defaults to the newest default branch. |
 | `--cd` | Print only the path of the worktree. |
 | `--reuse` | If a worktree for the branch exists, use it instead of failing. |
 
 Without a branch name, it asks for one. This needs a terminal.
+
+Without `-b`, the default branch is fetched from the remote `gh` takes PRs from: the one set with `gh repo set-default`, otherwise `upstream`, `github`, or `origin`, whichever exists first. The new branch starts from there, or from the local default branch if that already has everything the remote has. If your local default branch has commits of its own and is also behind, the branch starts from the remote and a note says how many commits it lacks. When the fetch fails, for example offline, a warning is printed and the state of the last fetch is used.
+
+If a remote already has a branch with this name, `new` fails. Open that branch with `gh worktree <branch>`, or pass `-b` to create an unrelated one.
 
 ## list
 
@@ -132,7 +137,7 @@ gh worktree clean [--pr=false] [--work=false] [--dry-run] [-y]
 Runs `git worktree prune`, then removes:
 
 - PR worktrees whose PR is no longer open, as reported by `gh pr view`,
-- branch worktrees whose branch is merged into the default branch, that is, an ancestor of the local default branch, or of `origin/<default branch>` when there is no local one.
+- branch worktrees whose branch is merged into the default branch, that is, an ancestor of the default branch, either the local one or as last fetched from `origin` or the remote `new` starts from.
 
 Worktrees with local changes are skipped and listed. Branches are kept. A branch merged by squash or rebase is not an ancestor of the default branch, so `clean` does not see it as merged.
 

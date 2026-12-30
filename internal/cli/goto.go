@@ -67,6 +67,11 @@ func prRemote(wt worktree.WorktreeInfo) string {
 	return git.GetDefaultRemote()
 }
 
+// exists reports whether t names one thing that can be opened as it is.
+func (t target) exists() bool {
+	return t.PR != "" || git.BranchExists(t.Branch) || len(git.RemoteBranches(t.Branch)) == 1
+}
+
 // executeGoto goes to the worktree for arg and creates it if needed. A new
 // branch is only created after the user picks it in the list, so a mistyped
 // command does not leave a branch behind.
@@ -84,7 +89,7 @@ func executeGoto(arg string) error {
 	switch {
 	case len(found) == 1:
 		path = found[0].Path
-	case len(found) == 0 && (t.PR != "" || git.BranchExists(t.Branch)):
+	case len(found) == 0 && t.exists():
 		path, err = t.open(wtManager)
 	case isTerminal():
 		path, err = pickOrCreate(wtManager, worktrees, arg)
@@ -114,13 +119,28 @@ func (t target) open(wtManager *worktree.Manager) (string, error) {
 		return createPRWorktree(wtManager, t.PR, t.Repo, "", true, os.Stderr)
 	}
 
-	var err error
+	path := wtManager.GetWorkBranchPath(t.Branch)
 	if git.BranchExists(t.Branch) {
-		err = wtManager.CheckoutWorkBranch(t.Branch)
-	} else {
-		err = wtManager.CreateWorkBranch(t.Branch, git.GetDefaultBranch())
+		return path, wtManager.CheckoutWorkBranch(t.Branch)
 	}
-	return wtManager.GetWorkBranchPath(t.Branch), err
+	if remotes := git.RemoteBranches(t.Branch); len(remotes) == 1 {
+		return path, openRemoteBranch(wtManager, remotes[0], os.Stderr)
+	}
+
+	base, label, err := newBranchBase(t.Branch, os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	switch remotes := git.RemoteBranches(t.Branch); len(remotes) {
+	case 0:
+		fmt.Fprintf(os.Stderr, "Creating branch %s from %s\n", t.Branch, label)
+		return path, wtManager.CreateWorkBranch(t.Branch, base)
+	case 1:
+		fmt.Fprintf(os.Stderr, "%s already exists; opening it instead of creating a new branch\n", remotes[0])
+		return path, wtManager.CheckoutRemoteBranch(remotes[0])
+	default:
+		return "", fmt.Errorf("%s and %s both exist; run `gh worktree %s` to choose one", remotes[0], remotes[1], t.Branch)
+	}
 }
 
 // pickOrCreate lists the worktrees, and below them what can be created from
@@ -153,13 +173,24 @@ func pickOrCreate(wtManager *worktree.Manager, worktrees []worktree.WorktreeInfo
 		if t == (target{}) || strings.ContainsAny(t.Branch, " \t") || len(t.find(worktrees)) > 0 {
 			return nil
 		}
-		label := fmt.Sprintf("+ New branch %s from %s", t.Branch, base)
+		open := func() (string, error) { return t.open(wtManager) }
 		if t.PR != "" {
-			label = fmt.Sprintf("+ Review PR #%s", t.PR)
-		} else if git.BranchExists(t.Branch) {
-			label = fmt.Sprintf("+ Open branch %s", t.Branch)
+			return []ui.Item[action]{{Label: fmt.Sprintf("+ Review PR #%s", t.PR), Value: open}}
 		}
-		return []ui.Item[action]{{Label: label, Value: func() (string, error) { return t.open(wtManager) }}}
+		if git.BranchExists(t.Branch) {
+			return []ui.Item[action]{{Label: fmt.Sprintf("+ Open branch %s", t.Branch), Value: open}}
+		}
+		var items []ui.Item[action]
+		for _, branch := range git.RemoteBranches(t.Branch) {
+			label := fmt.Sprintf("+ Open branch %s from %s", branch.Name, branch.Remote)
+			items = append(items, ui.Item[action]{Label: label, Value: func() (string, error) {
+				return wtManager.GetWorkBranchPath(branch.Name), openRemoteBranch(wtManager, branch, os.Stderr)
+			}})
+		}
+		if len(items) == 0 {
+			items = append(items, ui.Item[action]{Label: fmt.Sprintf("+ New branch %s from %s", t.Branch, base), Value: open})
+		}
+		return items
 	}
 
 	chosen, err := ui.Pick("Go to a worktree, or type a new branch name, PR number or PR URL", query, items, create)

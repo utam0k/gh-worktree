@@ -59,7 +59,7 @@ gw https://github.com/owner/repo/pull/123      # the same, pasted from the brows
 gw feature/awesome                             # a branch
 ```
 
-If there is no worktree yet, `gw` creates it. For a branch that does not exist, it first shows what it would create, so a typo leaves nothing behind. To go back to the main checkout, name the branch checked out there, usually `gw main`.
+If there is no worktree yet, `gw` creates it. That includes branches that exist only on a remote, such as one a teammate pushed. For a branch that does not exist, it first shows what it would create, so a typo leaves nothing behind. To go back to the main checkout, name the branch checked out there, usually `gw main`.
 
 Every other command works through `gw` too: `gw sync`, `gw rm`, `gw clean`. Leave out the argument to choose from a list.
 
@@ -104,7 +104,9 @@ gh worktree new                            # prompt for a branch name
 gh worktree new --reuse feature/awesome    # use the existing worktree if there is one
 ```
 
-The default base branch is the one `origin/HEAD` points to, falling back to `main`, then `master`.
+Without `-b`, the branch starts from the newest default branch. gh-worktree fetches it from the remote `gh` takes PRs from (`upstream` in most clones of forks, otherwise `origin`), so your local `main` does not have to be up to date. If your local `main` has everything the remote has, the branch starts there and includes commits you have not pushed. With `-b`, nothing is fetched and the branch starts exactly there.
+
+If a remote already has a branch with that name, `new` stops, and `gw <branch>` opens it.
 
 ### Use worktrees in scripts
 

@@ -283,8 +283,15 @@ func (m *Manager) getWorktreePathWithRemote(prNumber string, remoteName string) 
 }
 
 // CreateWorkBranch creates a new branch from baseBranch and a worktree for it.
+// The branch does not track baseBranch, even if that is on a remote.
 func (m *Manager) CreateWorkBranch(branchName string, baseBranch string) error {
-	return m.addWorktree(m.getWorkBranchPath(branchName), baseBranch, "-b", branchName)
+	return m.addWorktree(m.getWorkBranchPath(branchName), baseBranch, "--no-track", "-b", branchName)
+}
+
+// CheckoutRemoteBranch creates a local branch for one on a remote, and a
+// worktree for it. git makes it track the remote's unless configured not to.
+func (m *Manager) CheckoutRemoteBranch(branch git.RemoteBranch) error {
+	return m.addWorktree(m.getWorkBranchPath(branch.Name), branch.Ref(), "-b", branch.Name)
 }
 
 // CheckoutWorkBranch creates a worktree for a branch that already exists.

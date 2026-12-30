@@ -1,7 +1,9 @@
 package git
 
 import (
+	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -47,5 +49,24 @@ func GetCurrentBranch() string {
 
 // BranchExists reports whether there is a local branch with this name.
 func BranchExists(name string) bool {
-	return exec.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/"+name).Run() == nil
+	return RefExists("refs/heads/" + name)
+}
+
+// ValidBranchName reports whether git accepts name for a branch.
+func ValidBranchName(name string) bool {
+	return exec.Command("git", "check-ref-format", "refs/heads/"+name).Run() == nil
+}
+
+// RefExists reports whether there is a ref with this full name.
+func RefExists(ref string) bool {
+	return exec.Command("git", "show-ref", "--verify", "--quiet", ref).Run() == nil
+}
+
+// CommitsMissing returns how many commits of rev are not in from.
+func CommitsMissing(from string, rev string) (int, error) {
+	output, err := exec.Command("git", "rev-list", "--count", from+".."+rev, "--").Output()
+	if err != nil {
+		return 0, fmt.Errorf("failed to compare %s and %s: %w", from, rev, err)
+	}
+	return strconv.Atoi(strings.TrimSpace(string(output)))
 }

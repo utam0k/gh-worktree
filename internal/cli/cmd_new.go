@@ -14,8 +14,8 @@ func executeNew() error {
 	fs := newFlagSet("new")
 
 	var baseBranch string
-	fs.StringVar(&baseBranch, "base", "", "Base branch to create from (default: main/master)")
-	fs.StringVar(&baseBranch, "b", "", "Base branch to create from (default: main/master)")
+	fs.StringVar(&baseBranch, "base", "", "Base branch to create from, without fetching (default: the newest main/master)")
+	fs.StringVar(&baseBranch, "b", "", "Base branch to create from, without fetching (default: the newest main/master)")
 
 	var shouldCd bool
 	fs.BoolVar(&shouldCd, "cd", false, "Output only the path for cd after creation")
@@ -58,10 +58,6 @@ func executeNew() error {
 		}
 	}
 
-	if baseBranch == "" {
-		baseBranch = git.GetDefaultBranch()
-	}
-
 	wtManager := worktree.NewManager()
 
 	if reuse {
@@ -79,8 +75,22 @@ func executeNew() error {
 		return fmt.Errorf("branch %s already exists; run `gh worktree %s` to open it", branchName, branchName)
 	}
 
+	baseLabel := baseBranch
+	if baseBranch == "" {
+		if err := checkNotOnRemote(branchName); err != nil {
+			return err
+		}
+		var err error
+		if baseBranch, baseLabel, err = newBranchBase(branchName, os.Stderr); err != nil {
+			return err
+		}
+		if err := checkNotOnRemote(branchName); err != nil {
+			return err
+		}
+	}
+
 	if !shouldCd {
-		fmt.Printf("Creating worktree for branch '%s' from '%s'...\n", branchName, baseBranch)
+		fmt.Printf("Creating worktree for branch '%s' from '%s'...\n", branchName, baseLabel)
 	}
 
 	if err := wtManager.CreateWorkBranch(branchName, baseBranch); err != nil {
@@ -94,13 +104,22 @@ func executeNew() error {
 	return enter(worktreePath, shouldCd)
 }
 
+// checkNotOnRemote fails if a remote has a branch called name. A new one would
+// have nothing in common with it but the name.
+func checkNotOnRemote(name string) error {
+	if remotes := git.RemoteBranches(name); len(remotes) > 0 {
+		return fmt.Errorf("%s already exists; run `gh worktree %s` to open it, or pass --base to create a new branch anyway", remotes[0], name)
+	}
+	return nil
+}
+
 func printNewHelp() {
 	fmt.Println("Usage: gh worktree new [branch-name] [-b/--base <branch>] [--cd] [--reuse]")
 	fmt.Println()
 	fmt.Println("Create a new worktree for development work")
 	fmt.Println()
 	fmt.Println("Options:")
-	fmt.Println("  -b, --base <branch>    Base branch to create from (default: main/master)")
+	fmt.Println("  -b, --base <branch>    Base branch to create from, without fetching (default: the newest main/master)")
 	fmt.Println("  --cd                   Output only the path for cd after creation")
 	fmt.Println("  --reuse                Reuse existing worktree if it already exists")
 	fmt.Println("  -h, --help             Show this help message")
