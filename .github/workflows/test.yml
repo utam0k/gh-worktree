@@ -45,17 +45,18 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
+    # Same Go version as release.yml.
     - name: Set up Go
       uses: actions/setup-go@v7
       with:
-        go-version-file: go.mod
+        go-version: stable
 
-    # Same targets as cli/gh-extension-precompile builds on release.
+    # Same targets and flags as cli/gh-extension-precompile uses on release.
     - name: Build release targets
       run: |
         for p in darwin-amd64 darwin-arm64 freebsd-386 freebsd-amd64 freebsd-arm64 \
                  linux-386 linux-amd64 linux-arm linux-arm64 \
                  windows-386 windows-amd64 windows-arm64; do
           echo "Building $p"
-          GOOS="${p%-*}" GOARCH="${p#*-}" CGO_ENABLED=0 go build -o /dev/null ./cmd/gh-worktree
+          GOOS="${p%-*}" GOARCH="${p#*-}" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /dev/null ./cmd/gh-worktree
         done

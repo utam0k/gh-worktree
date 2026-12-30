@@ -25,8 +25,8 @@ docs/.vitepress/dist/
 # Worktree directories (default location)
 .worktree/
 
-# IDE
-.vscode/
+# IDE (no trailing slash, so symlinks created by symlink_files are ignored too)
+.vscode
 .idea/
 *.swp
 *.swo

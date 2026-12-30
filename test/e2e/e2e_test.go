@@ -49,8 +49,9 @@ func TestCreateListRemoveWorktree(t *testing.T) {
 	})
 
 	t.Run("list with no worktrees", func(t *testing.T) {
-		output := runCommand(t, "list")
-		if !strings.Contains(output, "No worktrees found") && !strings.Contains(output, "PR Worktrees:") {
+		repoDir, _ := newTestRepo(t)
+		output := runIsolated(t, repoDir, nil, "list")
+		if !strings.Contains(output, "No worktrees found") {
 			t.Errorf("Unexpected list output: %s", output)
 		}
 	})
