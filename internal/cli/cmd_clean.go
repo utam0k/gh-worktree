@@ -60,10 +60,7 @@ func executeClean() error {
 		return fmt.Errorf("failed to prune worktrees: %w", err)
 	}
 
-	currentRoot := ""
-	if output, err := exec.Command("git", "rev-parse", "--show-toplevel").Output(); err == nil {
-		currentRoot = strings.TrimSpace(string(output))
-	}
+	currentRoot := currentTop()
 
 	wtManager := worktree.NewManager()
 	worktrees, err := wtManager.List()

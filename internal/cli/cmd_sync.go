@@ -34,23 +34,29 @@ func executeSync() error {
 		return nil
 	}
 
-	args := fs.Args()
-	if len(args) == 0 {
-		return fmt.Errorf("PR number required")
-	}
-	prNumber := args[0]
-	if _, err := strconv.Atoi(prNumber); err != nil {
-		return fmt.Errorf("invalid PR number: %s", prNumber)
-	}
-
 	wtManager := worktree.NewManager()
-	wt, ok, err := lookupPRWorktreeInfo(wtManager, prNumber, remoteName)
-	if err != nil {
-		return err
+
+	var wt *worktree.WorktreeInfo
+	if args := fs.Args(); len(args) > 0 {
+		if _, err := strconv.Atoi(args[0]); err != nil {
+			return fmt.Errorf("invalid PR number: %s", args[0])
+		}
+		found, ok, err := lookupPRWorktreeInfo(wtManager, args[0], remoteName)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("worktree for PR #%s not found", args[0])
+		}
+		wt = found
+	} else {
+		selected, err := currentOrSelectedPRWorktree(wtManager)
+		if err != nil {
+			return err
+		}
+		wt = &selected
 	}
-	if !ok {
-		return fmt.Errorf("worktree for PR #%s not found", prNumber)
-	}
+	prNumber := wt.PRNumber
 
 	remote := remoteName
 	if remote == "" {
@@ -153,10 +159,38 @@ func executeSync() error {
 	return nil
 }
 
+// currentOrSelectedPRWorktree returns the PR worktree the command runs in, or
+// lets the user choose one.
+func currentOrSelectedPRWorktree(wtManager *worktree.Manager) (worktree.WorktreeInfo, error) {
+	worktrees, err := wtManager.List()
+	if err != nil {
+		return worktree.WorktreeInfo{}, err
+	}
+	top := currentTop()
+	var prs []worktree.WorktreeInfo
+	for _, wt := range worktrees {
+		if wt.Type != "pr" {
+			continue
+		}
+		if wt.Path == top {
+			return wt, nil
+		}
+		prs = append(prs, wt)
+	}
+	if len(prs) == 0 {
+		return worktree.WorktreeInfo{}, fmt.Errorf("no PR worktrees found")
+	}
+	if !isTerminal() {
+		return worktree.WorktreeInfo{}, fmt.Errorf("PR number required")
+	}
+	return selectWorktree("Update a PR worktree", wtManager, prs)
+}
+
 func printSyncHelp() {
-	fmt.Println("Usage: gh worktree sync <pr-number> [-r/--remote <name>] [--force]")
+	fmt.Println("Usage: gh worktree sync [pr-number] [-r/--remote <name>] [--force]")
 	fmt.Println()
 	fmt.Println("Fetch and update an existing PR worktree to the latest PR head commit")
+	fmt.Println("Without a number, update the PR worktree you are in, or pick one from a list")
 	fmt.Println()
 	fmt.Println("Options:")
 	fmt.Println("  -r, --remote <name>    Specify git remote name (optional)")

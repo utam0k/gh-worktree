@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/utam0k/gh-worktree/internal/git"
 )
 
 func (c *Client) FetchPRWithRepo(prNumber string, repo string, remoteName string) (*PRData, error) {
 	// Use gh to fetch the PR metadata including the commit SHA and base info
-	args := []string{"pr", "view", prNumber, "--json", "headRefName,headRepository,headRepositoryOwner,headRefOid,baseRefName,baseRefOid"}
+	args := []string{"pr", "view", prNumber, "--json", "headRefName,headRefOid,baseRefName,url"}
 	if repo != "" {
 		args = append(args, "--repo", repo)
 	}
@@ -30,45 +32,28 @@ func (c *Client) FetchPRWithRepo(prNumber string, repo string, remoteName string
 
 	// Parse the JSON to get the commit SHA and branch info
 	var prInfo struct {
-		HeadRefOid          string `json:"headRefOid"`
-		HeadRefName         string `json:"headRefName"`
-		HeadRepositoryOwner struct {
-			Login string `json:"login"`
-		} `json:"headRepositoryOwner"`
-		HeadRepository struct {
-			Name string `json:"name"`
-		} `json:"headRepository"`
+		HeadRefOid  string `json:"headRefOid"`
+		HeadRefName string `json:"headRefName"`
 		BaseRefName string `json:"baseRefName"`
-		BaseRefOid  string `json:"baseRefOid"`
+		URL         string `json:"url"`
 	}
 
 	if err := json.Unmarshal(output, &prInfo); err != nil {
 		return nil, fmt.Errorf("failed to parse PR information: %w", err)
 	}
 
-	// Determine which remote to use
+	// refs/pull/<number>/head exists only in the repository the PR was opened
+	// against, which in a fork is usually not origin.
+	baseRepo := repo
+	if baseRepo == "" {
+		baseRepo, _, _ = ParsePRURL(prInfo.URL)
+	}
 	remote := remoteName
+	if remote == "" && baseRepo != "" {
+		remote, _ = git.FindRemoteForRepo(".", baseRepo)
+	}
 	if remote == "" {
-		// Try to find a remote that matches the PR's repository
-		remoteCmd := exec.Command("git", "remote", "-v")
-		remoteOutput, err := remoteCmd.Output()
-		if err == nil {
-			lines := strings.Split(string(remoteOutput), "\n")
-			targetRepo := fmt.Sprintf("%s/%s", prInfo.HeadRepositoryOwner.Login, prInfo.HeadRepository.Name)
-
-			for _, line := range lines {
-				parts := strings.Fields(line)
-				if len(parts) >= 2 && strings.Contains(parts[1], targetRepo) {
-					remote = parts[0]
-					break
-				}
-			}
-		}
-
-		// Default to origin if we couldn't find a matching remote
-		if remote == "" {
-			remote = "origin"
-		}
+		remote = git.GuessBaseRemote()
 	}
 
 	// Fetch the PR ref using the determined remote
@@ -91,15 +76,11 @@ func (c *Client) FetchPRWithRepo(prNumber string, repo string, remoteName string
 		}
 	}
 
-	baseRepo := ""
-	if repo != "" {
-		baseRepo = repo
-	}
-
 	return &PRData{
 		CommitSHA:   prInfo.HeadRefOid,
 		RefName:     prInfo.HeadRefName,
 		BaseRepo:    baseRepo,
 		BaseRefName: prInfo.BaseRefName,
+		Remote:      remote,
 	}, nil
 }

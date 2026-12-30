@@ -3,11 +3,10 @@ package cli
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/utam0k/gh-worktree/internal/config"
+	"github.com/utam0k/gh-worktree/internal/git"
 )
 
 func executeConfig() error {
@@ -59,12 +58,10 @@ func executeConfig() error {
 	// Show actual paths
 	fmt.Println("\nWorktree Paths:")
 
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
-	output, err := cmd.Output()
+	gitRoot, err := git.MainRoot()
 	if err != nil {
 		fmt.Println("   Unable to determine git root")
 	} else {
-		gitRoot := strings.TrimSpace(string(output))
 		fmt.Printf("   PR worktrees: %s/%s/pr/\n", gitRoot, cfg.WorktreeBasePath)
 		fmt.Printf("   Work branches: %s/%s/work/\n", gitRoot, cfg.WorktreeBasePath)
 	}

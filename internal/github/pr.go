@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
@@ -33,6 +34,19 @@ type PRData struct {
 	RefName     string
 	BaseRepo    string
 	BaseRefName string
+	Remote      string // remote the PR was fetched from
+}
+
+var prURLRegex = regexp.MustCompile(`^https?://github\.com/([^/]+/[^/]+)/pull/(\d+)(?:[/?#].*)?$`)
+
+// ParsePRURL splits the URL of a PR, or of a page below it such as /files,
+// into the repository (owner/repo) and the PR number.
+func ParsePRURL(url string) (repo string, number string, ok bool) {
+	m := prURLRegex.FindStringSubmatch(url)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
 }
 
 type Client struct{}

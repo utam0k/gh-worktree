@@ -41,7 +41,7 @@ func ResolveBaseRef(path string, prNumber string, baseRepo string, baseBranch st
 		return "", fmt.Errorf("base branch is required")
 	}
 
-	remote, err := findRemoteForRepo(path, baseRepo)
+	remote, err := gitutil.FindRemoteForRepo(path, baseRepo)
 	if err != nil {
 		return "", err
 	}
@@ -188,28 +188,6 @@ func IsReviewOnlyDirty(path string, info ReviewInfo) (bool, error) {
 		return false, fmt.Errorf("failed to resolve head tree: %w", err)
 	}
 	return strings.TrimSpace(string(worktreeTree)) == headTree, nil
-}
-
-func findRemoteForRepo(path string, targetRepo string) (string, error) {
-	output, err := gitOutput(path, "remote")
-	if err != nil {
-		return "", err
-	}
-	remotes := strings.Fields(output)
-	for _, remote := range remotes {
-		url, err := gitOutput(path, "remote", "get-url", remote)
-		if err != nil {
-			continue
-		}
-		repo, err := gitutil.ParseGitHubRepo(strings.TrimSpace(url))
-		if err != nil {
-			continue
-		}
-		if strings.EqualFold(repo, targetRepo) {
-			return remote, nil
-		}
-	}
-	return "", nil
 }
 
 func fetchBaseByURL(path string, prNumber string, baseRepo string, baseBranch string) (string, error) {

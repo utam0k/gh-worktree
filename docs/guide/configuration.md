@@ -6,7 +6,7 @@ There are two settings: where worktrees are created, and which files are symlink
 
 gh-worktree reads the first of these files that exists. They are not merged.
 
-1. `.gh-worktree.yml`, looked up from the current directory to the top of the repository
+1. `.gh-worktree.yml`, looked up from the current directory to the top of the checkout, then in the main checkout
 2. `~/.config/gh-worktree/config.yml`
 
 The `GH_WORKTREE_BASE_PATH` environment variable overrides `worktree_base_path` from either file.
@@ -33,7 +33,7 @@ symlink_files:
 
 Paths that do not exist in the main checkout are skipped. If a path already exists in the new worktree, for example because it is tracked, you are asked whether to replace it with a symlink or keep it.
 
-A symlink that git does not ignore is an untracked file, so `clean`, `sync`, and `remove` treat it as a local change. Ignore these paths in `.gitignore` or `.git/info/exclude`.
+A symlink that git does not ignore is an untracked file, so `clean`, `sync`, and `remove` treat it as a local change. Ignore these paths in `.gitignore` or `.git/info/exclude`. Write directories without a trailing slash (`.vscode`, not `.vscode/`): in the worktree the path is a symlink, and a pattern ending in `/` matches only directories.
 
 ## Checking the configuration
 

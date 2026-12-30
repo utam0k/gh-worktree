@@ -5,7 +5,6 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/utam0k/gh-worktree/internal/ui"
 	"github.com/utam0k/gh-worktree/internal/worktree"
 )
 
@@ -48,8 +47,7 @@ func executeCd() error {
 			if err != nil {
 				return err
 			}
-			fmt.Print(path)
-			return nil
+			return enter(path, true)
 		}
 
 		worktrees, err := wtManager.List()
@@ -65,13 +63,11 @@ func executeCd() error {
 			return fmt.Errorf("target required in non-interactive mode")
 		}
 
-		selectedWT, err := selectWorktree(worktrees)
+		selectedWT, err := selectWorktree("Go to a worktree", wtManager, worktrees)
 		if err != nil {
 			return err
 		}
-
-		fmt.Print(selectedWT.Path)
-		return nil
+		return enter(selectedWT.Path, true)
 	}
 
 	target := args[0]
@@ -83,8 +79,7 @@ func executeCd() error {
 		if err != nil {
 			return err
 		}
-		fmt.Print(path)
-		return nil
+		return enter(path, true)
 	}
 	prNumber := target
 
@@ -114,8 +109,7 @@ func executeCd() error {
 		return fmt.Errorf("worktree for PR #%s not found", prNumber)
 	}
 
-	fmt.Print(worktreePath)
-	return nil
+	return enter(worktreePath, true)
 }
 
 func printCdHelp() {
@@ -133,9 +127,4 @@ func printCdHelp() {
 	fmt.Println("  cd $(gh worktree cd -r upstream 123)")
 	fmt.Println("  cd $(gh worktree cd feature/my-branch)")
 	fmt.Println("  cd $(gh worktree cd)")
-}
-
-func selectWorktree(worktrees []worktree.WorktreeInfo) (*worktree.WorktreeInfo, error) {
-	selector := ui.NewWorktreeSelector(worktrees)
-	return selector.SelectWorktree()
 }

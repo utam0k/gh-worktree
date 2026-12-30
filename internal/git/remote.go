@@ -58,6 +58,46 @@ func GetRepoFromRemote(remoteName string) (string, error) {
 	return ParseGitHubRepo(url)
 }
 
+// FindRemoteForRepo returns the remote of the repository at dir that points to
+// the given GitHub repository (owner/repo), or "" if there is none. After a
+// repository has been renamed, remotes may still use the old name; those are
+// recognized if `gh repo set-default` has recorded the new one.
+func FindRemoteForRepo(dir string, repo string) (string, error) {
+	output, err := exec.Command("git", "-C", dir, "remote").Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to list remotes: %w", err)
+	}
+	remotes := strings.Fields(string(output))
+	for _, remote := range remotes {
+		url, err := exec.Command("git", "-C", dir, "remote", "get-url", remote).Output()
+		if err != nil {
+			continue
+		}
+		remoteRepo, err := ParseGitHubRepo(strings.TrimSpace(string(url)))
+		if err == nil && strings.EqualFold(remoteRepo, repo) {
+			return remote, nil
+		}
+	}
+	for _, remote := range remotes {
+		resolved, err := exec.Command("git", "-C", dir, "config", "remote."+remote+".gh-resolved").Output()
+		if err == nil && strings.EqualFold(strings.TrimSpace(string(resolved)), repo) {
+			return remote, nil
+		}
+	}
+	return "", nil
+}
+
+// GuessBaseRemote returns the remote gh takes PRs from unless told otherwise:
+// the first of upstream, github and origin that exists.
+func GuessBaseRemote() string {
+	for _, remote := range []string{"upstream", "github", "origin"} {
+		if exec.Command("git", "remote", "get-url", remote).Run() == nil {
+			return remote
+		}
+	}
+	return GetDefaultRemote()
+}
+
 // GetDefaultRemote returns the default remote (usually origin)
 func GetDefaultRemote() string {
 	// Check if origin exists

@@ -26,10 +26,12 @@ gh extension install utam0k/gh-worktree
 ## Example
 
 ```console
-$ gh worktree pr 123                  # check out PR #123
-$ gh worktree pr -r upstream 456      # PR #456 of the repository behind "upstream"
-$ gh worktree new feature/awesome     # start a new branch
-$ gh worktree list
+$ eval "$(gh worktree shell-init)"    # defines gw; put this in ~/.zshrc or ~/.bashrc
+$ gw 123                              # check out PR #123 and go there
+$ gw feature/awesome                  # the same for a branch
+$ gw https://github.com/owner/repo/pull/456   # a PR URL works too
+$ gw main                             # back to the main checkout
+$ gw list
 PR Worktrees:
 PR         REMOTE     BRANCH               COMMIT          PATH
 ---        ------     ------               ------          ----
@@ -40,7 +42,6 @@ Work Worktrees:
 BRANCH                         COMMIT          PATH
 ------                         ------          ----
 feature/awesome                72d59db         .worktree/work/feature/awesome
-$ cd "$(gh worktree cd 123)"
 ```
 
 PR worktrees open in [review mode](/guide/review-mode) unless you pass `--no-review`. The files are the PR head while `HEAD` and the index stay at the merge base, so `git status`, `git diff`, and the change markers in your editor show what the PR changes.

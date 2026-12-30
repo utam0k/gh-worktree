@@ -68,14 +68,15 @@ func executeNew() error {
 		if existingPath, ok, err := lookupWorkBranchWorktreePath(wtManager, branchName); err != nil {
 			return err
 		} else if ok {
-			if shouldCd {
-				fmt.Print(existingPath)
-				return nil
+			if !shouldCd {
+				fmt.Printf("✓ Worktree already exists at %s\n", existingPath)
 			}
-			fmt.Printf("✓ Worktree already exists at %s\n", existingPath)
-			fmt.Printf("To enter the worktree: cd %s\n", existingPath)
-			return nil
+			return enter(existingPath, shouldCd)
 		}
+	}
+
+	if git.BranchExists(branchName) {
+		return fmt.Errorf("branch %s already exists; run `gh worktree %s` to open it", branchName, branchName)
 	}
 
 	if !shouldCd {
@@ -87,15 +88,10 @@ func executeNew() error {
 	}
 
 	worktreePath := wtManager.GetWorkBranchPath(branchName)
-	if shouldCd {
-		fmt.Print(worktreePath)
-		return nil
+	if !shouldCd {
+		fmt.Printf("✓ Successfully created worktree at %s\n", worktreePath)
 	}
-
-	fmt.Printf("✓ Successfully created worktree at %s\n", worktreePath)
-	fmt.Printf("To enter the worktree: cd %s\n", worktreePath)
-
-	return nil
+	return enter(worktreePath, shouldCd)
 }
 
 func printNewHelp() {

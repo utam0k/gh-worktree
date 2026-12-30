@@ -44,6 +44,27 @@ The location can be changed; see [Configuration](#configuration).
 
 ## Usage
 
+Add this line to `~/.zshrc` or `~/.bashrc`:
+
+```sh
+eval "$(gh worktree shell-init)"
+```
+
+It defines `gw`, which runs `gh worktree` and then changes to the worktree the command led to. `gw` is the one command to remember:
+
+```sh
+gw                                             # pick a worktree, or create one
+gw 123                                         # PR #123
+gw https://github.com/owner/repo/pull/123      # the same, pasted from the browser
+gw feature/awesome                             # a branch
+```
+
+If there is no worktree yet, `gw` creates it. For a branch that does not exist, it first shows what it would create, so a typo leaves nothing behind. To go back to the main checkout, name the branch checked out there, usually `gw main`.
+
+Every other command works through `gw` too: `gw sync`, `gw rm`, `gw clean`. Leave out the argument to choose from a list.
+
+Without the shell function, `gh worktree 123` does the same and prints the path instead. The commands below give you more control.
+
 ### Review a pull request
 
 ```sh
@@ -54,7 +75,7 @@ gh worktree pr --reuse 123        # use the existing worktree if there is one
 gh worktree pr --no-review 123    # plain checkout of the PR head (no review mode)
 ```
 
-Without `-r`, `gh` chooses the repository the same way `gh pr view` does. With `-r <remote>`, the repository comes from that remote's URL and the worktree is placed under `pr/<remote>/`.
+Without `-r`, `gh` chooses the repository the same way `gh pr view` does, which in a clone of a fork is usually the parent repository. With `-r <remote>`, the repository comes from that remote's URL. The worktree is placed under `pr/<remote>/` if you pass `-r` or if the PR does not come from the default remote (`origin`).
 
 The PR is fetched directly from `refs/pull/<number>/head`, so no local branch is created; the worktree is a detached checkout of the PR head.
 
@@ -63,7 +84,7 @@ The PR is fetched directly from `refs/pull/<number>/head`, so no local branch is
 Review mode is on by default. In review mode, the files in the worktree are the PR head, while `HEAD` and the index point at the merge base of the PR and its base branch. The whole PR then appears as uncommitted changes:
 
 ```sh
-cd "$(gh worktree cd 123)"
+gw 123
 git status          # files changed by the PR
 git diff            # the PR's diff, like on GitHub (new files show up as untracked)
 ```
@@ -85,9 +106,9 @@ gh worktree new --reuse feature/awesome    # use the existing worktree if there 
 
 The default base branch is the one `origin/HEAD` points to, falling back to `main`, then `master`.
 
-### Move between worktrees
+### Use worktrees in scripts
 
-`gh worktree cd` prints the path of a worktree, so it can be combined with `cd`:
+`gh worktree cd` prints the path of a worktree:
 
 ```sh
 cd "$(gh worktree cd 123)"               # PR #123
@@ -105,32 +126,12 @@ cd "$(gh worktree pr --reuse --cd 123)"
 cd "$(gh worktree new --reuse --cd feature/awesome)"
 ```
 
-#### Shell integration
-
-To have `gh workspace cd` change the directory directly, add this function to `~/.bashrc` or `~/.zshrc`:
-
-```sh
-gh() {
-  if [ "$1" = "workspace" ] && [ "$2" = "cd" ]; then
-    shift 2
-    local dir
-    dir=$(command gh worktree cd "$@") && cd "$dir"
-  else
-    command gh "$@"
-  fi
-}
-```
-
-```sh
-gh workspace cd 123    # cd into PR #123's worktree
-gh workspace cd        # pick a worktree interactively
-```
-
 ### List, update, and remove worktrees
 
 ```sh
 gh worktree list                     # list PR and development worktrees (alias: ls)
 gh worktree sync 123                 # update PR #123's worktree to the latest PR head
+gh worktree sync                     # ...of the PR worktree you are in
 gh worktree sync --force 123         # ...discarding local changes
 gh worktree remove 123               # remove PR #123's worktree (alias: rm)
 gh worktree remove feature/awesome   # remove a development worktree
@@ -157,14 +158,16 @@ Branches are never deleted. Branches merged by squash or rebase are not recogniz
 
 | Command | Description | Options |
 |---|---|---|
+| `<number>`, `<url>`, `<branch>` | Go to the worktree, create it if needed | |
 | `pr [number]` | Create a worktree for a PR | `-r, --remote <name>`, `--cd`, `--reuse`, `--no-review` |
 | `new [branch]` | Create a worktree with a new branch | `-b, --base <branch>`, `--cd`, `--reuse` |
 | `list`, `ls` | List worktrees | |
 | `cd [target]` | Print the path of a worktree | `-r, --remote <name>`, `--work <branch>` |
-| `sync <number>` | Update a PR worktree to the latest PR head | `-r, --remote <name>`, `--force` |
-| `remove`, `rm <target>` | Remove a worktree | `-r, --remote <name>`, `--work <branch>` |
+| `sync [number]` | Update a PR worktree to the latest PR head | `-r, --remote <name>`, `--force` |
+| `remove`, `rm [target]` | Remove a worktree | `-r, --remote <name>`, `--work <branch>` |
 | `clean` | Remove worktrees that are no longer needed | `--pr`, `--work`, `--dry-run`, `-y, --yes` |
 | `config` | Show the effective configuration | |
+| `shell-init` | Print the `gw` shell function | |
 | `help` | Show help | |
 
 `gh worktree help` shows the full usage, and most commands also accept `--help`.
@@ -173,7 +176,7 @@ Branches are never deleted. Branches merged by squash or rebase are not recogniz
 
 Settings are read from the first of these that exists:
 
-1. `.gh-worktree.yml`, searched from the current directory up to the top of the repository
+1. `.gh-worktree.yml`, searched from the current directory up to the top of the checkout, then in the main checkout
 2. `~/.config/gh-worktree/config.yml`
 
 The `GH_WORKTREE_BASE_PATH` environment variable overrides `worktree_base_path` from either file.
@@ -191,6 +194,8 @@ symlink_files:
 ```
 
 Entries in `symlink_files` that do not exist in the main checkout are skipped. If a file already exists in the new worktree, you are asked whether to replace it with a symlink.
+
+`clean`, `sync`, and `remove` treat a symlink that git does not ignore as a local change, so list these paths in `.gitignore`. Write directories without a trailing slash (`.vscode`, not `.vscode/`); a pattern ending in `/` matches only directories, and the symlink is not one.
 
 `gh worktree config` shows the configuration in effect. See [`.gh-worktree.example.yml`](.gh-worktree.example.yml) for an example.
 

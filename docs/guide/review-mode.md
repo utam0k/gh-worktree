@@ -9,7 +9,7 @@ In a plain checkout of a PR, the files, the index, and `HEAD` are all at the PR 
 In review mode, the files are still the PR head, but `HEAD` and the index are moved to the merge base of the PR and its base branch. That is the commit GitHub compares the PR against, so the difference between `HEAD` and the files is the PR's diff, and git reports it as uncommitted changes:
 
 ```console
-$ cd "$(gh worktree cd 123)"
+$ gw 123
 $ git status --short
  M README.md
  M internal/cli/cmd_pr.go
@@ -50,7 +50,7 @@ Turning it on for an existing worktree looks up the PR's base branch on GitHub a
 
 ## Forks and the base branch
 
-The merge base is computed against the PR's base branch in the base repository. The base repository is the one behind the remote given with `-r`, or behind `origin` (or the first remote) without `-r`. If you work in a fork with the original repository as `upstream`, pass `-r upstream` so the merge base comes from there.
+The merge base is computed against the PR's base branch in the base repository. The base repository is the one the PR was opened against. In a clone of a fork this is the parent repository, not `origin`.
 
 gh-worktree looks for a remote whose URL points at the base repository and uses `refs/remotes/<remote>/<branch>`, fetching it when it is missing. If no remote points there, it fetches the branch from `https://github.com/<owner>/<repo>.git` into `refs/gh-worktree/pr/<number>/base`.
 

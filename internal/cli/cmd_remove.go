@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/utam0k/gh-worktree/internal/worktree"
 )
@@ -40,21 +39,28 @@ func executeRemove() error {
 		return fmt.Errorf("--remote cannot be used with --work")
 	}
 
+	wtManager := worktree.NewManager()
+
 	if workBranch != "" {
-		wtManager := worktree.NewManager()
-		path, err := findWorkBranchWorktreePath(wtManager, workBranch)
-		if err != nil {
-			return err
-		}
-		if err := wtManager.RemovePath(path); err != nil {
-			return err
-		}
-		fmt.Printf("✓ Successfully removed worktree for branch %s\n", workBranch)
-		return nil
+		return removeWorkBranch(wtManager, workBranch)
 	}
 
 	if len(args) == 0 {
-		return fmt.Errorf("target required")
+		if !isTerminal() {
+			return fmt.Errorf("target required")
+		}
+		worktrees, err := wtManager.List()
+		if err != nil {
+			return err
+		}
+		if len(worktrees) == 0 {
+			return fmt.Errorf("no worktrees found")
+		}
+		wt, err := selectWorktree("Remove a worktree (its branch is kept)", wtManager, worktrees)
+		if err != nil {
+			return err
+		}
+		return removeWorktree(wtManager, wt.Path, worktreeName(wt))
 	}
 
 	target := args[0]
@@ -62,85 +68,57 @@ func executeRemove() error {
 		if remoteName != "" {
 			return fmt.Errorf("--remote cannot be used with work branches")
 		}
-		wtManager := worktree.NewManager()
-		path, err := findWorkBranchWorktreePath(wtManager, target)
-		if err != nil {
-			return err
-		}
-		if err := wtManager.RemovePath(path); err != nil {
-			return err
-		}
-		fmt.Printf("✓ Successfully removed worktree for branch %s\n", target)
-		return nil
+		return removeWorkBranch(wtManager, target)
 	}
 	prNumber := target
 
-	wtManager := worktree.NewManager()
-
-	// Prefer removing the actual worktree path from `git worktree list` so config changes don't break removal.
-	worktrees, err := wtManager.List()
-	if err == nil {
-		var matches []worktree.WorktreeInfo
-		for _, wt := range worktrees {
-			if wt.Type != "pr" || wt.PRNumber != prNumber {
-				continue
-			}
-			if remoteName != "" && wt.Remote != remoteName {
-				continue
-			}
-			matches = append(matches, wt)
-		}
-
-		if remoteName == "" && len(matches) > 1 {
-			remotes := make([]string, 0, len(matches))
-			seen := make(map[string]struct{}, len(matches))
-			for _, wt := range matches {
-				remote := wt.Remote
-				if remote == "" {
-					remote = "(none)"
-				}
-				if _, ok := seen[remote]; ok {
-					continue
-				}
-				seen[remote] = struct{}{}
-				remotes = append(remotes, remote)
-			}
-			return fmt.Errorf("multiple worktrees found for PR #%s (remotes: %s); specify --remote", prNumber, strings.Join(remotes, ", "))
-		}
-
-		if len(matches) == 1 {
-			if err := wtManager.RemovePath(matches[0].Path); err != nil {
-				return err
-			}
-			if remoteName != "" {
-				fmt.Printf("✓ Successfully removed worktree for PR #%s (%s)\n", prNumber, remoteName)
-			} else {
-				fmt.Printf("✓ Successfully removed worktree for PR #%s\n", prNumber)
-			}
-			return nil
-		}
-	}
-
-	// Fallback: remove based on computed path
-	if remoteName != "" {
-		if err := wtManager.RemoveWithRemote(prNumber, remoteName); err != nil {
-			return err
-		}
-		fmt.Printf("✓ Successfully removed worktree for PR #%s (%s)\n", prNumber, remoteName)
-		return nil
-	}
-
-	if err := wtManager.Remove(prNumber); err != nil {
+	// Prefer the path from `git worktree list` so config changes don't break removal.
+	path, ok, err := lookupPRWorktreePath(wtManager, prNumber, remoteName)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("✓ Successfully removed worktree for PR #%s\n", prNumber)
+	if !ok {
+		if remoteName != "" {
+			path = wtManager.GetWorktreePathWithRemote(prNumber, remoteName)
+		} else {
+			path = wtManager.GetWorktreePath(prNumber)
+		}
+	}
+
+	label := "PR #" + prNumber
+	if remoteName != "" {
+		label += " (" + remoteName + ")"
+	}
+	return removeWorktree(wtManager, path, label)
+}
+
+func removeWorkBranch(wtManager *worktree.Manager, branch string) error {
+	path, err := findWorkBranchWorktreePath(wtManager, branch)
+	if err != nil {
+		return err
+	}
+	return removeWorktree(wtManager, path, "branch "+branch)
+}
+
+func removeWorktree(wtManager *worktree.Manager, path string, label string) error {
+	inside := currentTop() == path
+	if err := wtManager.RemovePath(path); err != nil {
+		return err
+	}
+	fmt.Printf("✓ Successfully removed worktree for %s\n", label)
+
+	// Do not leave the user's shell in a directory that is gone.
+	if inside && os.Getenv(cdFileEnv) != "" {
+		return enter(wtManager.Root(), true)
+	}
 	return nil
 }
 
 func printRemoveHelp() {
-	fmt.Println("Usage: gh worktree remove <target> [-r/--remote <name>] [--work <branch>]")
+	fmt.Println("Usage: gh worktree remove [target] [-r/--remote <name>] [--work <branch>]")
 	fmt.Println()
 	fmt.Println("Remove a PR worktree (by number) or a work worktree (by branch name)")
+	fmt.Println("Without a target, pick one from a list")
 	fmt.Println()
 	fmt.Println("Options:")
 	fmt.Println("  -r, --remote <name>    Specify git remote name (e.g., origin, upstream)")

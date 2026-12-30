@@ -2,13 +2,33 @@
 
 A number given as a target means a PR, anything else a branch name. `gh worktree help` prints a summary of all commands, and most commands accept `--help`.
 
+## Go to a worktree
+
+```
+gh worktree [<number> | <url> | <branch>]
+```
+
+Goes to the worktree for a PR or a branch, and creates it if there is none. Through the `gw` shell function (see [shell-init](#shell-init)) your shell changes to it. Without `gw`, the path is printed.
+
+| Target | What happens |
+|---|---|
+| a PR number or URL | The PR worktree is opened or created, in [review mode](./review-mode). A URL needs a git remote for its repository. |
+| a branch with a worktree | The worktree is opened. The branch checked out in the main checkout leads there. |
+| a branch without a worktree | A worktree is created for the branch. |
+| any other name | The list opens with the name filled in, and offers to create the branch. |
+| nothing | The list opens. |
+
+The list shows the main checkout and all worktrees with their last commit. Type to search, or type a new branch name, a PR number or a PR URL. Leaving it with Esc or Ctrl-C exits with status 130.
+
+A branch named like a command, such as `list`, has to be opened with `cd --work` or created with `new`.
+
 ## pr
 
 ```
 gh worktree pr [<number>] [-r <remote>] [--cd] [--reuse] [--no-review]
 ```
 
-Creates a worktree for a pull request at `<base>/pr/pr-<number>`, or `<base>/pr/<remote>/pr-<number>` with `-r`.
+Creates a worktree for a pull request at `<base>/pr/pr-<number>`, or `<base>/pr/<remote>/pr-<number>` with `-r` or when the PR does not come from the default remote. Without `-r`, `gh` picks the repository, which in a clone of a fork is usually the parent.
 
 | Option | Description |
 |---|---|
@@ -74,7 +94,7 @@ Without a target, the worktrees are listed to pick from. The list is drawn on st
 ## sync
 
 ```
-gh worktree sync <number> [-r <remote>] [--force]
+gh worktree sync [<number>] [-r <remote>] [--force]
 ```
 
 Fetches `refs/pull/<number>/head` again and checks out the new head in the PR's worktree. The PR is fetched from the remote given with `-r`, otherwise from the remote in the worktree's path, otherwise from `origin` (or the first remote).
@@ -84,15 +104,17 @@ Fetches `refs/pull/<number>/head` again and checks out the new head in the PR's 
 | `-r`, `--remote <name>` | Select the worktree and the remote to fetch from. |
 | `--force` | Discard local changes in the worktree. |
 
+Without a number, the PR worktree you are in is updated. Anywhere else you choose one from a list, which needs a terminal.
+
 See [following new commits](./review-mode#following-new-commits) for how this works in review mode.
 
 ## remove
 
 ```
-gh worktree remove <target> [-r <remote>] [--work <branch>]
+gh worktree remove [<target>] [-r <remote>] [--work <branch>]
 ```
 
-Alias: `rm`. Removes a worktree with `git worktree remove`. The branch is kept.
+Alias: `rm`. Removes a worktree with `git worktree remove`. The branch is kept. Without a target, you choose one from a list, which needs a terminal.
 
 | Option | Description |
 |---|---|
@@ -129,6 +151,14 @@ gh worktree config
 
 Shows the configuration in effect and where it came from. See [configuration](./configuration).
 
+## shell-init
+
+```
+eval "$(gh worktree shell-init)"
+```
+
+Prints the shell function `gw` for bash and zsh. `gw` passes its arguments to `gh worktree` and sets `GH_WORKTREE_CD_FILE` to a temporary file. A command that leads to a worktree writes the path there, and `gw` changes to it. After `gw rm` of the worktree you are in, that is the main checkout.
+
 ## Without a terminal
 
-When stdin is not a terminal, nothing is prompted for: `pr` needs a number, `new` a branch name, `cd` a target, and `clean` needs `--yes`.
+When stdin is not a terminal, nothing is prompted for: `pr` needs a number, `new` a branch name, `cd` and `remove` a target, `sync` a number unless it runs inside a PR worktree, and `clean` needs `--yes`. `gh worktree <name>` fails for a name that is neither a worktree nor a branch.

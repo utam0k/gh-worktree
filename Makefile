@@ -19,6 +19,7 @@ clean: ## Clean build artifacts
 
 install: build ## Install as gh extension
 	@mkdir -p $(INSTALL_PATH)
+	@rm -f $(INSTALL_PATH)/$(BINARY_NAME) # cp would write through a symlink
 	@cp $(BINARY_NAME) $(INSTALL_PATH)/
 	@chmod +x $(INSTALL_PATH)/$(BINARY_NAME)
 	@echo "gh-worktree installed as gh extension"

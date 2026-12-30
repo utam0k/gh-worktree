@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -77,6 +78,11 @@ func executePR() error {
 		}
 	}
 
+	progress := io.Writer(os.Stdout)
+	if pathOnly {
+		progress = io.Discard
+	}
+
 	// Get repository from remote if specified
 	var repo string
 	if remoteName != "" {
@@ -85,9 +91,7 @@ func executePR() error {
 		if err != nil {
 			return fmt.Errorf("failed to get repository from remote '%s': %w", remoteName, err)
 		}
-		if !pathOnly {
-			fmt.Printf("Using remote '%s' (%s)\n", remoteName, repo)
-		}
+		fmt.Fprintf(progress, "Using remote '%s' (%s)\n", remoteName, repo)
 	}
 	// If no remote specified, let gh determine the repository
 
@@ -106,21 +110,32 @@ func executePR() error {
 		}
 	}
 
-	ghClient := github.NewClient()
-
-	if !pathOnly {
-		fmt.Printf("Fetching PR #%s...\n", prNumber)
-	}
-
-	prData, err := ghClient.FetchPRWithRepo(prNumber, repo, remoteName)
+	worktreePath, err := createPRWorktree(wtManager, prNumber, repo, remoteName, reviewEnabled, progress)
 	if err != nil {
 		return err
 	}
+	return enter(worktreePath, pathOnly)
+}
 
-	if !pathOnly {
-		if prData.RefName != "" {
-			fmt.Printf("PR branch: %s\n", prData.RefName)
-		}
+// createPRWorktree fetches a PR and checks it out into a new worktree. repo is
+// the repository the PR belongs to; if empty, gh chooses it like `gh pr view`.
+// remoteName is the remote the user asked for, if any.
+func createPRWorktree(wtManager *worktree.Manager, prNumber string, repo string, remoteName string, reviewEnabled bool, progress io.Writer) (string, error) {
+	fmt.Fprintf(progress, "Fetching PR #%s...\n", prNumber)
+
+	prData, err := github.NewClient().FetchPRWithRepo(prNumber, repo, remoteName)
+	if err != nil {
+		return "", err
+	}
+	if prData.RefName != "" {
+		fmt.Fprintf(progress, "PR branch: %s\n", prData.RefName)
+	}
+
+	// In a fork, gh picks the parent repository. Record its remote in the path
+	// as -r would, so that sync and clean ask the right repository later.
+	if remoteName == "" && prData.Remote != git.GetDefaultRemote() {
+		remoteName = prData.Remote
+		fmt.Fprintf(progress, "Using remote '%s' (%s)\n", remoteName, prData.BaseRepo)
 	}
 
 	if prData.BaseRepo == "" {
@@ -129,43 +144,33 @@ func executePR() error {
 		}
 	}
 
-	if !pathOnly {
-		shortSHA := prData.CommitSHA
-		if len(shortSHA) > 8 {
-			shortSHA = shortSHA[:8]
-		}
-		fmt.Printf("Creating worktree at commit %s...\n", shortSHA)
+	shortSHA := prData.CommitSHA
+	if len(shortSHA) > 8 {
+		shortSHA = shortSHA[:8]
 	}
+	fmt.Fprintf(progress, "Creating worktree at commit %s...\n", shortSHA)
 
 	var worktreePath string
 	if remoteName != "" {
 		if err := wtManager.CreateWithRemote(prNumber, prData.CommitSHA, remoteName); err != nil {
-			return err
+			return "", err
 		}
 		worktreePath = wtManager.GetWorktreePathWithRemote(prNumber, remoteName)
 	} else {
 		if err := wtManager.Create(prNumber, prData.CommitSHA); err != nil {
-			return err
+			return "", err
 		}
 		worktreePath = wtManager.GetWorktreePath(prNumber)
 	}
 
 	if reviewEnabled {
 		if err := applyReviewMode(worktreePath, prNumber, prData, true); err != nil {
-			return err
+			return "", err
 		}
 	}
 
-	if pathOnly {
-		fmt.Print(worktreePath)
-		return nil
-	}
-
-	fmt.Printf("✓ Successfully created worktree for PR #%s at %s\n", prNumber, worktreePath)
-	fmt.Printf("To enter the worktree: cd %s\n", worktreePath)
-	fmt.Printf("Or use: cd $(gh worktree cd %s)\n", prNumber)
-
-	return nil
+	fmt.Fprintf(progress, "✓ Successfully created worktree for PR #%s at %s\n", prNumber, worktreePath)
+	return worktreePath, nil
 }
 
 func printPRHelp() {
@@ -206,14 +211,10 @@ func reuseExistingPRWorktree(wtManager *worktree.Manager, prNumber string, remot
 		}
 	}
 
-	if pathOnly {
-		fmt.Print(existingPath)
-		return true, nil
+	if !pathOnly {
+		fmt.Printf("✓ Worktree already exists for PR #%s at %s\n", prNumber, existingPath)
 	}
-	fmt.Printf("✓ Worktree already exists for PR #%s at %s\n", prNumber, existingPath)
-	fmt.Printf("To enter the worktree: cd %s\n", existingPath)
-	fmt.Printf("Or use: cd $(gh worktree cd %s)\n", prNumber)
-	return true, nil
+	return true, enter(existingPath, pathOnly)
 }
 
 // reconcileReviewMode applies the requested review mode to an existing worktree.
@@ -335,7 +336,7 @@ func resolveBaseRepo(repo string, remoteName string) (string, error) {
 func selectPRWithRepo(repo string) (string, error) {
 	ghClient := github.NewClient()
 
-	fmt.Println("Fetching PR list...")
+	fmt.Fprintln(os.Stderr, "Fetching PR list...")
 	prs, err := ghClient.ListPRsWithRepo(repo)
 	if err != nil {
 		return "", err
@@ -345,6 +346,14 @@ func selectPRWithRepo(repo string) (string, error) {
 		return "", fmt.Errorf("no open pull requests found")
 	}
 
-	selector := ui.NewPRSelector(prs)
-	return selector.SelectPR()
+	items := make([]ui.Item[string], len(prs))
+	for i, pr := range prs {
+		number := strconv.Itoa(pr.Number)
+		items[i] = ui.Item[string]{
+			Label:  fmt.Sprintf("#%-6s %s  (%s, @%s)", number, pr.Title, pr.HeadRefName, pr.Author.Login),
+			Search: fmt.Sprintf("#%s %s %s %s", number, pr.Title, pr.HeadRefName, pr.Author.Login),
+			Value:  number,
+		}
+	}
+	return ui.Pick("Select a pull request", "", items, nil)
 }

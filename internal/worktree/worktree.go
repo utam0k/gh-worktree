@@ -10,11 +10,12 @@ import (
 	"strings"
 
 	"github.com/utam0k/gh-worktree/internal/config"
+	"github.com/utam0k/gh-worktree/internal/git"
 	"github.com/utam0k/gh-worktree/internal/review"
 )
 
 func NewManager() *Manager {
-	gitRoot, _ := getGitRoot()
+	gitRoot, _ := git.MainRoot()
 	basePath := config.GetWorktreeBasePath()
 	if basePath == "" {
 		basePath = ".worktree"
@@ -23,17 +24,13 @@ func NewManager() *Manager {
 }
 
 type Manager struct {
-	gitRoot  string
+	gitRoot  string // top of the main checkout
 	basePath string
 }
 
-func getGitRoot() (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
-	output, err := cmd.Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(output)), nil
+// Root returns the top of the main checkout.
+func (m *Manager) Root() string {
+	return m.gitRoot
 }
 
 func (m *Manager) Create(prNumber string, commitHash string) error {
@@ -45,7 +42,14 @@ func (m *Manager) CreateWithRemote(prNumber string, commitHash string, remoteNam
 }
 
 func (m *Manager) createAtPath(worktreePath string, commitHash string) error {
-	cmd := exec.Command("git", "worktree", "add", worktreePath, commitHash)
+	return m.addWorktree(worktreePath, commitHash)
+}
+
+// addWorktree checks out commitish into a new worktree and links the
+// configured files into it.
+func (m *Manager) addWorktree(worktreePath string, commitish string, flags ...string) error {
+	args := append([]string{"worktree", "add"}, flags...)
+	cmd := exec.Command("git", append(args, worktreePath, commitish)...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(output))
@@ -66,13 +70,30 @@ type WorktreeInfo struct {
 	PRNumber    string
 	Remote      string
 	Path        string // Absolute path
-	DisplayPath string // Relative path for display
-	Branch      string
+	DisplayPath string // Relative to the current directory if below it, else absolute
+	Branch      string // For "work", the name the worktree was created with
+	CheckedOut  string // Branch that is checked out now, empty if detached
 	Commit      string
-	Type        string // "pr" or "work"
+	Type        string // "pr", "work", or "main" (only from All)
 }
 
+// List returns the PR and work worktrees.
 func (m *Manager) List() ([]WorktreeInfo, error) {
+	all, err := m.All()
+	if err != nil {
+		return nil, err
+	}
+	var worktrees []WorktreeInfo
+	for _, wt := range all {
+		if wt.Type != "main" {
+			worktrees = append(worktrees, wt)
+		}
+	}
+	return worktrees, nil
+}
+
+// All returns the main checkout, if there is one, followed by the PR and work worktrees.
+func (m *Manager) All() ([]WorktreeInfo, error) {
 	cmd := exec.Command("git", "worktree", "list", "--porcelain")
 	output, err := cmd.Output()
 	if err != nil {
@@ -87,8 +108,10 @@ func (m *Manager) List() ([]WorktreeInfo, error) {
 	prRegex := regexp.MustCompile(`(?:worktrees|` + regexp.QuoteMeta(basePath) + `)/pr/(?:([^/]+)/)?pr-(\d+)`)
 	workRegex := regexp.MustCompile(`(?:worktrees|` + regexp.QuoteMeta(basePath) + `)/work/(.+)`)
 
+	cwd, _ := os.Getwd()
+
 	entries := strings.Split(string(output), "\n\n")
-	for _, entry := range entries {
+	for i, entry := range entries {
 		if entry == "" {
 			continue
 		}
@@ -115,12 +138,21 @@ func (m *Manager) List() ([]WorktreeInfo, error) {
 
 		// Make path relative for display
 		displayPath := path
-		if m.gitRoot != "" {
-			if rel, err := filepath.Rel(m.gitRoot, path); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-				displayPath = rel
-			}
-		} else if cwd, err := os.Getwd(); err == nil && strings.HasPrefix(path, cwd) {
-			displayPath = strings.TrimPrefix(path, cwd+string(os.PathSeparator))
+		if rel, err := filepath.Rel(cwd, path); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			displayPath = rel
+		}
+
+		// git lists the main checkout first
+		if i == 0 {
+			worktrees = append(worktrees, WorktreeInfo{
+				Path:        m.gitRoot,
+				DisplayPath: displayPath,
+				Branch:      branch,
+				CheckedOut:  branch,
+				Commit:      commit,
+				Type:        "main",
+			})
+			continue
 		}
 
 		// Check if it's a PR worktree
@@ -134,6 +166,7 @@ func (m *Manager) List() ([]WorktreeInfo, error) {
 				Path:        path,
 				DisplayPath: displayPath,
 				Branch:      branch,
+				CheckedOut:  branch,
 				Commit:      commit,
 				Type:        "pr",
 			})
@@ -147,6 +180,7 @@ func (m *Manager) List() ([]WorktreeInfo, error) {
 				Path:        path,
 				DisplayPath: displayPath,
 				Branch:      branchName,
+				CheckedOut:  branch,
 				Commit:      commit,
 				Type:        "work",
 			})
@@ -154,6 +188,38 @@ func (m *Manager) List() ([]WorktreeInfo, error) {
 	}
 
 	return worktrees, nil
+}
+
+// Summaries describes the last commit in each worktree ("3 days ago  fix typo"),
+// in the order given. In review mode this is the PR's last commit.
+// Commits that cannot be read are left empty.
+func (m *Manager) Summaries(worktrees []WorktreeInfo) []string {
+	args := []string{"log", "--no-walk=unsorted", "--ignore-missing", "--format=%H%x00%cr  %s"}
+	commits := make([]string, len(worktrees))
+	for i, wt := range worktrees {
+		commits[i] = wt.Commit
+		if wt.Type == "pr" {
+			if info, ok, err := review.Read(wt.Path); err == nil && ok && info.HeadSHA != "" {
+				commits[i] = info.HeadSHA
+			}
+		}
+		args = append(args, commits[i])
+	}
+
+	summaries := make([]string, len(worktrees))
+	output, err := exec.Command("git", args...).Output()
+	if err != nil {
+		return summaries
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		sha, summary, _ := strings.Cut(line, "\x00")
+		for i, commit := range commits {
+			if commit != "" && strings.HasPrefix(sha, commit) {
+				summaries[i] = summary
+			}
+		}
+	}
+	return summaries
 }
 
 func (m *Manager) Remove(prNumber string) error {
@@ -216,23 +282,14 @@ func (m *Manager) getWorktreePathWithRemote(prNumber string, remoteName string) 
 	return filepath.Join(m.gitRoot, m.basePath, "pr", remoteName, fmt.Sprintf("pr-%s", prNumber))
 }
 
-// CreateWorkBranch creates a new worktree for development work
+// CreateWorkBranch creates a new branch from baseBranch and a worktree for it.
 func (m *Manager) CreateWorkBranch(branchName string, baseBranch string) error {
-	worktreePath := m.getWorkBranchPath(branchName)
+	return m.addWorktree(m.getWorkBranchPath(branchName), baseBranch, "-b", branchName)
+}
 
-	// Create worktree with new branch
-	cmd := exec.Command("git", "worktree", "add", "-b", branchName, worktreePath, baseBranch)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("failed to create worktree: %w\nOutput: %s", err, string(output))
-	}
-
-	// Create symlinks for configured files
-	if err := m.createSymlinks(worktreePath); err != nil {
-		return fmt.Errorf("failed to create symlinks: %w", err)
-	}
-
-	return nil
+// CheckoutWorkBranch creates a worktree for a branch that already exists.
+func (m *Manager) CheckoutWorkBranch(branchName string) error {
+	return m.addWorktree(m.getWorkBranchPath(branchName), branchName)
 }
 
 // GetWorkBranchPath returns the path for a work branch worktree
@@ -264,7 +321,7 @@ func (m *Manager) createSymlinks(worktreePath string) error {
 
 	mainRoot := m.gitRoot
 	if mainRoot == "" {
-		root, err := getGitRoot()
+		root, err := git.MainRoot()
 		if err != nil {
 			return fmt.Errorf("failed to get git root: %w", err)
 		}

@@ -19,6 +19,29 @@ To upgrade later:
 gh extension upgrade worktree
 ```
 
+## Set up `gw`
+
+Add this line to `~/.zshrc` or `~/.bashrc`:
+
+```sh
+eval "$(gh worktree shell-init)"
+```
+
+It defines `gw`, which runs `gh worktree` and then changes to the worktree the command led to. `gw` is the one command to remember:
+
+```sh
+gw                                             # pick a worktree, or create one
+gw 123                                         # PR #123
+gw https://github.com/owner/repo/pull/123      # the same, pasted from the browser
+gw feature/awesome                             # a branch
+```
+
+If there is no worktree yet, `gw` creates it. For a branch that does not exist, it first shows what it would create, so a typo leaves nothing behind. To go back to the main checkout, name the branch checked out there, usually `gw main`.
+
+Every other command works through `gw` too: `gw sync`, `gw rm`, `gw clean`. Leave out the argument to choose from a list.
+
+The rest of this page uses the full commands, which have more options.
+
 ## Check out a pull request
 
 Inside a clone of the repository, run:
@@ -35,13 +58,13 @@ Leave out the number to pick from the open PRs. Type to filter by title, branch,
 gh worktree pr
 ```
 
-If the PR lives in the repository behind another remote, such as `upstream` when you work in a fork, name the remote:
+In a clone of a fork, `gh` looks for the PR in the parent repository. To take it from another repository, name the remote:
 
 ```sh
 gh worktree pr -r upstream 456
 ```
 
-The repository is then taken from that remote's URL, and the worktree goes to `.worktree/pr/upstream/pr-456`.
+The worktree of a PR that does not come from `origin` goes to `.worktree/pr/<remote>/`, here `.worktree/pr/upstream/pr-456`.
 
 New PR worktrees are in [review mode](./review-mode) unless you pass `--no-review`.
 
@@ -54,9 +77,9 @@ gh worktree new -b develop hotfix/urgent
 
 The branch is created from the default branch (the one `origin/HEAD` points to, otherwise `main`, otherwise `master`), or from the branch given with `-b`. The worktree goes to `.worktree/work/<branch>`.
 
-## Move between worktrees
+## Use worktrees in scripts
 
-`gh worktree cd` prints the path of a worktree, which you pass to `cd`:
+`gh worktree cd` prints the path of a worktree:
 
 ```sh
 cd "$(gh worktree cd 123)"               # PR #123
@@ -68,22 +91,6 @@ cd "$(gh worktree cd)"                   # pick from a list
 
 ```sh
 cd "$(gh worktree pr --reuse --cd 123)"
-```
-
-### `gh workspace cd`
-
-With this function in `~/.bashrc` or `~/.zshrc`, `gh workspace cd 123` changes to the worktree directly:
-
-```sh
-gh() {
-  if [ "$1" = "workspace" ] && [ "$2" = "cd" ]; then
-    shift 2
-    local dir
-    dir=$(command gh worktree cd "$@") && cd "$dir"
-  else
-    command gh "$@"
-  fi
-}
 ```
 
 ## Where worktrees live
@@ -99,7 +106,7 @@ gh() {
         └── feature/awesome/     # gh worktree new feature/awesome
 ```
 
-Run gh-worktree from your main checkout. Paths are relative to the top of the checkout you run it in, so running it inside one of its worktrees creates a nested `.worktree/` there. The directory can be changed in the [configuration](./configuration).
+Paths are relative to the top of the main checkout, also when you run gh-worktree inside one of its worktrees. The directory can be changed in the [configuration](./configuration).
 
 ## Clean up
 

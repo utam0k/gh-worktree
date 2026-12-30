@@ -45,26 +45,7 @@ func GetCurrentBranch() string {
 	return strings.TrimSpace(string(output))
 }
 
-// ListBranches returns all local branches
-func ListBranches() ([]string, error) {
-	cmd := exec.Command("git", "branch", "--format=%(refname:short)")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-
-	branches := strings.Split(strings.TrimSpace(string(output)), "\n")
-	return branches, nil
-}
-
-// ListRemoteBranches returns all remote branches
-func ListRemoteBranches() ([]string, error) {
-	cmd := exec.Command("git", "branch", "-r", "--format=%(refname:short)")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-
-	branches := strings.Split(strings.TrimSpace(string(output)), "\n")
-	return branches, nil
+// BranchExists reports whether there is a local branch with this name.
+func BranchExists(name string) bool {
+	return exec.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/"+name).Run() == nil
 }

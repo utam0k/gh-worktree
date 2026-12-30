@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/utam0k/gh-worktree/internal/git"
 )
 
 type Config struct {
@@ -62,6 +64,14 @@ func findProjectConfigPath() (string, bool) {
 			break
 		}
 		dir = parent
+	}
+
+	// Inside a linked worktree, an untracked config exists only in the main checkout.
+	if mainRoot, err := git.MainRoot(); err == nil {
+		configPath := filepath.Join(mainRoot, configName)
+		if _, err := os.Stat(configPath); err == nil {
+			return configPath, true
+		}
 	}
 
 	return "", false
